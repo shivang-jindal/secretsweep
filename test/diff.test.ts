@@ -24,6 +24,17 @@ test("diff: keeps only added lines with their new line numbers", () => {
   ]);
 });
 
+test("diff: unquotes git's octal-escaped file names", () => {
+  const diff = [
+    "diff --git a/café.txt b/café.txt",
+    "--- /dev/null",
+    '+++ "b/caf\\303\\251.txt"',
+    "@@ -0,0 +1 @@",
+    "+hello",
+  ].join("\n");
+  assert.deepEqual(parseUnifiedDiff(diff), [{ file: "café.txt", line: 1, text: "hello" }]);
+});
+
 test("diff: an added line beginning with ++ is content, not a header", () => {
   const diff = [
     "diff --git a/x.txt b/x.txt",

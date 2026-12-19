@@ -9,6 +9,51 @@ export interface DiffLine {
   text: string;
 }
 
+/** Undo git's C-style path quoting, including octal UTF-8 byte escapes. */
+function unquoteGitPath(target: string): string {
+  if (target.length < 2 || !target.startsWith('"') || !target.endsWith('"')) return target;
+  const inner = target.slice(1, -1);
+  const bytes: number[] = [];
+  for (let index = 0; index < inner.length; index++) {
+    const char = inner[index] as string;
+    if (char !== "\\") {
+      bytes.push(...Buffer.from(char, "utf8"));
+      continue;
+    }
+    const next = inner[++index];
+    if (next === undefined) {
+      bytes.push(0x5c);
+      break;
+    }
+    if (next >= "0" && next <= "7") {
+      let octal = next;
+      for (let extra = 0; extra < 2; extra++) {
+        const digit = inner[index + 1];
+        if (digit === undefined || digit < "0" || digit > "7") break;
+        octal += digit;
+        index++;
+      }
+      bytes.push(Number.parseInt(octal, 8) & 0xff);
+      continue;
+    }
+    const escapes: Record<string, number> = {
+      a: 7,
+      b: 8,
+      t: 9,
+      n: 10,
+      v: 11,
+      f: 12,
+      r: 13,
+      '"': 34,
+      "\\": 92,
+    };
+    const escaped = escapes[next];
+    if (escaped !== undefined) bytes.push(escaped);
+    else bytes.push(...Buffer.from(next, "utf8"));
+  }
+  return Buffer.from(bytes).toString("utf8");
+}
+
 /**
  * Extract the added lines from `git diff` output, with the line numbers they
  * have in the new file. Removed and context lines are ignored: a secret that
@@ -42,10 +87,7 @@ export function parseUnifiedDiff(diff: string): DiffLine[] {
     }
     if (line.startsWith("+++ ")) {
       const target = line.slice(4).split("\t")[0] ?? "";
-      const unquoted =
-        target.startsWith('"') && target.endsWith('"')
-          ? target.slice(1, -1).replace(/\\(.)/g, "$1")
-          : target;
+      const unquoted = unquoteGitPath(target);
       file = unquoted === "/dev/null" ? null : unquoted.replace(/^b\//, "");
       continue;
     }
