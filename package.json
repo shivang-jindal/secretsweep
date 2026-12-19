@@ -1,0 +1,43 @@
+{
+  "name": "secretsweep",
+  "version": "0.1.0",
+  "description": "Zero-dependency secret scanner for files and git diffs: AWS, GitHub, Google, Slack, Stripe, private keys, JWTs, connection strings and high-entropy assignments.",
+  "type": "module",
+  "bin": {
+    "secretsweep": "src/cli.ts"
+  },
+  "files": [
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "test": "node --test",
+    "start": "node src/cli.ts",
+    "help": "node src/cli.ts --help"
+  },
+  "keywords": [
+    "security",
+    "secrets",
+    "secret-scanning",
+    "credential-leak",
+    "git",
+    "diff",
+    "sarif",
+    "cli",
+    "typescript"
+  ],
+  "author": "Shivang Jindal",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/shivang-jindal/secretsweep.git"
+  },
+  "bugs": {
+    "url": "https://github.com/shivang-jindal/secretsweep/issues"
+  },
+  "homepage": "https://github.com/shivang-jindal/secretsweep#readme"
+}

@@ -1,0 +1,1 @@
+DATABASE_URL=postgres://app:Zq8vN2xLp4Rt@db.internal:5432/app

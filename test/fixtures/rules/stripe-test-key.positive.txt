@@ -1,0 +1,2 @@
+# {{zeros:20}} is expanded by the test, so no secret-shaped literal is committed.
+STRIPE_TEST_KEY=sk_test_{{zeros:20}}

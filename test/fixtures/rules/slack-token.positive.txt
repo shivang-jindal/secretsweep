@@ -1,0 +1,2 @@
+# {{zeros:10}} is expanded by the test, so no secret-shaped literal is committed.
+SLACK_BOT_TOKEN=xoxb-{{zeros:10}}

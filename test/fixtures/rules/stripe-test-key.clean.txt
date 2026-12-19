@@ -1,0 +1,1 @@
+Use placeholders like <your-stripe-test-key> in docs and example configs.

@@ -1,0 +1,3 @@
+# Deploy notes
+AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE
+region=us-east-1

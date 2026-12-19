@@ -1,0 +1,4 @@
+# Public keys are fine to commit
+-----BEGIN PUBLIC KEY-----
+MFwwDQYJKoZIhvcNAQEBBQADSwAwSAJBAKfakefakefake
+-----END PUBLIC KEY-----

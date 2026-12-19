@@ -1,0 +1,4 @@
+# Local signing key (fake material, this is a fixture)
+-----BEGIN RSA PRIVATE KEY-----
+MIIBfakefakefakefakefake
+-----END RSA PRIVATE KEY-----

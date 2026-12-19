@@ -1,0 +1,2 @@
+# Access key IDs start with the AKIA prefix, so docs often mention AKIA alone.
+aws_access_key_id = <your-access-key-id>
