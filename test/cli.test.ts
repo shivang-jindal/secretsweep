@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 import { cleanup, makeTempDir, runCli } from "./helpers.ts";
@@ -9,7 +9,7 @@ const LEAKY = "GITHUB_TOKEN=ghp_000000000000000000000000000000000000\n";
 test("cli: --help documents every flag and exits 0", () => {
   const result = runCli(["--help"]);
   assert.equal(result.status, 0);
-  for (const flag of ["--staged", "--diff", "--json", "--sarif", "--baseline", "--update-baseline", "--min-severity"]) {
+  for (const flag of ["--staged", "--diff", "--json", "--sarif", "--baseline", "--update-baseline", "--min-severity", "--exclude-rule"]) {
     assert.match(result.stdout, new RegExp(flag));
   }
 });
@@ -30,6 +30,26 @@ test("cli: conflicting output formats are rejected", () => {
   const result = runCli(["--json", "--sarif"]);
   assert.equal(result.status, 2);
   assert.match(result.stderr, /cannot be combined/);
+});
+
+test("cli: an option value cannot swallow the next option", () => {
+  const result = runCli(["--diff", "--stat"]);
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /--diff requires a value/);
+});
+
+test("cli: the default baseline lives in the scanned root", async (t) => {
+  const parent = await makeTempDir();
+  t.after(() => cleanup(parent));
+  const project = path.join(parent, "project");
+  await mkdir(project);
+  await writeFile(path.join(project, "config.txt"), LEAKY);
+
+  const update = runCli([project, "--update-baseline"], parent);
+  assert.equal(update.status, 0, update.stderr);
+  const baseline = await readFile(path.join(project, ".secretsweep-baseline.json"), "utf8");
+  assert.match(baseline, /github-token/);
+  await assert.rejects(readFile(path.join(parent, ".secretsweep-baseline.json"), "utf8"));
 });
 
 test("cli: a missing path is a usage error", () => {
@@ -89,6 +109,21 @@ test("cli: --update-baseline then a plain rescan exits 0", async (t) => {
   const rescan = runCli(["."], dir);
   assert.equal(rescan.status, 0);
   assert.match(rescan.stdout, /suppressed by baseline/);
+});
+
+test("cli: --exclude-rule removes a rule from the report and exit code", async (t) => {
+  const dir = await makeTempDir();
+  t.after(() => cleanup(dir));
+  await writeFile(path.join(dir, "config.txt"), LEAKY);
+
+  const excluded = runCli([".", "--json", "--exclude-rule", "github-token"], dir);
+  assert.equal(excluded.status, 0);
+  const report = JSON.parse(excluded.stdout);
+  assert.deepEqual(report.findings, []);
+
+  const invalid = runCli([".", "--exclude-rule", "not-a-rule"], dir);
+  assert.equal(invalid.status, 2);
+  assert.match(invalid.stderr, /unknown rule/);
 });
 
 test("cli: --min-severity filters the report", async (t) => {

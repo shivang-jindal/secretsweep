@@ -43,6 +43,7 @@ Options:
   --update-baseline      write current findings to the baseline file and exit 0
                          (default file: .secretsweep-baseline.json)
   --min-severity <level> report only findings at or above low|medium|high|critical
+  --exclude-rule <id>    drop one rule from the report and exit code (repeatable)
   -h, --help             show this help
   -v, --version          show the version
 ```
@@ -99,7 +100,7 @@ A baseline fingerprint is `rule|file|masked text`, so moving code around does no
 accepted finding, while a changed secret does. `--update-baseline` merges into the existing
 baseline instead of replacing it, so accepting one new finding never un-accepts the others.
 Pass `--baseline <file>` to use a different file; a plain run reads
-`.secretsweep-baseline.json` automatically when it exists.
+`<scanned root>/.secretsweep-baseline.json` automatically when it exists.
 
 ## Rules
 
@@ -142,6 +143,8 @@ by `.gitignore` are skipped while walking a directory.
 
 `--min-severity` filters what is reported and therefore what can fail the run: with
 `--min-severity critical`, a high finding is not reported and does not set exit code 1.
+`--exclude-rule <id>` does the same for one rule and can be repeated, for a noisy heuristic you
+have reviewed; unknown rule ids are a usage error.
 
 ## Limits (read this)
 

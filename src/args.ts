@@ -12,6 +12,7 @@ export interface Options {
   baseline: string | undefined;
   updateBaseline: boolean;
   minSeverity: Severity;
+  excludeRules: string[];
   help: boolean;
   version: boolean;
 }
@@ -34,6 +35,7 @@ Options:
   --update-baseline      write current findings to the baseline file and exit 0
                          (default file: .secretsweep-baseline.json)
   --min-severity <level> report only findings at or above low|medium|high|critical
+  --exclude-rule <id>    drop one rule from the report (repeatable)
   -h, --help             show this help
   -v, --version          show the version
 
@@ -51,6 +53,7 @@ function nonEmpty(value: string, flag: string): string {
 function nextValue(args: string[], flag: string): string {
   const value = args.shift();
   if (value === undefined) throw new UsageError(`${flag} requires a value`);
+  if (value.startsWith("-")) throw new UsageError(`${flag} requires a value (got option-like "${value}")`);
   return nonEmpty(value, flag);
 }
 
@@ -70,6 +73,7 @@ export function parseArgs(argv: readonly string[]): Options {
     baseline: undefined,
     updateBaseline: false,
     minSeverity: "low",
+    excludeRules: [],
     help: false,
     version: false,
   };
@@ -117,6 +121,9 @@ export function parseArgs(argv: readonly string[]): Options {
       case "--min-severity":
         options.minSeverity = parseSeverity(nextValue(args, "--min-severity"));
         break;
+      case "--exclude-rule":
+        options.excludeRules.push(nextValue(args, "--exclude-rule"));
+        break;
       default:
         if (arg.startsWith("--diff=")) {
           options.diff = nonEmpty(arg.slice("--diff=".length), "--diff");
@@ -124,6 +131,8 @@ export function parseArgs(argv: readonly string[]): Options {
           options.baseline = nonEmpty(arg.slice("--baseline=".length), "--baseline");
         } else if (arg.startsWith("--min-severity=")) {
           options.minSeverity = parseSeverity(nonEmpty(arg.slice("--min-severity=".length), "--min-severity"));
+        } else if (arg.startsWith("--exclude-rule=")) {
+          options.excludeRules.push(nonEmpty(arg.slice("--exclude-rule=".length), "--exclude-rule"));
         } else if (arg.startsWith("-") && arg !== "-") {
           throw new UsageError(`unknown option: ${arg}`);
         } else {

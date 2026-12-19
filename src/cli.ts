@@ -6,6 +6,7 @@ import { HELP_TEXT, parseArgs, UsageError } from "./args.ts";
 import { applyBaseline, loadBaseline, writeBaseline } from "./baseline.ts";
 import { gitDiff, parseUnifiedDiff } from "./diff.ts";
 import { formatJson, formatSarif, formatText } from "./report.ts";
+import { RULES } from "./rules.ts";
 import { dedupe, scanFile, scanLine } from "./scan.ts";
 import { SEVERITY_RANK, type Finding, type ScanResult } from "./types.ts";
 import { collectFiles } from "./walk.ts";
@@ -46,6 +47,14 @@ export async function main(argv: readonly string[] = process.argv): Promise<numb
       return 0;
     }
 
+    const knownRules = new Set(RULES.map((rule) => rule.id));
+    for (const id of options.excludeRules) {
+      if (!knownRules.has(id)) {
+        throw new UsageError(`unknown rule "${id}" (expected one of ${[...knownRules].join(", ")})`);
+      }
+    }
+    const excludedRules = new Set(options.excludeRules);
+
     const root = path.resolve(options.path);
     let findings: Finding[] = [];
     let filesScanned = 0;
@@ -84,11 +93,15 @@ export async function main(argv: readonly string[] = process.argv): Promise<numb
       findings = dedupe(findings);
     }
 
+    if (excludedRules.size > 0) {
+      findings = findings.filter((finding) => !excludedRules.has(finding.rule));
+    }
+
     let suppressed = 0;
     // An explicit --baseline always wins. Otherwise .secretsweep-baseline.json
-    // is read when present and written by --update-baseline, so accepting
-    // findings once actually keeps them accepted on the next run.
-    const baselinePath = options.baseline ?? DEFAULT_BASELINE;
+    // lives in the scanned root, is read when present and is written by
+    // --update-baseline, so accepting findings once keeps them accepted.
+    const baselinePath = options.baseline ?? path.join(root, DEFAULT_BASELINE);
     if (options.updateBaseline) {
       const existing = (await pathExists(baselinePath)) ? await loadBaseline(baselinePath) : new Set<string>();
       const written = await writeBaseline(baselinePath, findings, existing);
