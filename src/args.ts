@@ -48,6 +48,14 @@ Ignore file:
   "test/fixtures/**" or "rule:generic-assignment src/legacy/**".
   Ignored findings are counted apart from baseline-suppressed ones.
 
+Encryption at rest:
+  secretsweep encrypt [--baseline <file>] [--yes]
+  secretsweep decrypt [--baseline <file>] [--yes]
+  Set NEX_SECRETSWEEP_PASSPHRASE to encrypt the baseline file (default
+  .secretsweep-baseline.json) with AES-256-GCM. Reads and writes of the
+  baseline are then encrypted transparently, and the original is kept as
+  <file>.bak when converting.
+
 Exit codes:
   0  no reported findings at high or critical severity
   1  at least one reported finding at high or critical severity

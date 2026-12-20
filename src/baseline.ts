@@ -1,6 +1,9 @@
+import { existsSync } from "node:fs";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Finding } from "./types.ts";
+import { decryptBytes, encryptBytes, isEncrypted } from "./crypto.ts";
+import { passphraseConfigured, requirePassphrase } from "./passphrase.ts";
 
 export const BASELINE_VERSION = 1;
 
@@ -8,6 +11,9 @@ export interface BaselineFile {
   version: number;
   fingerprints: string[];
 }
+
+/** What a conversion did to a baseline file. */
+export type Conversion = "converted" | "already";
 
 /**
  * A finding's identity for baseline purposes: rule, file and masked text.
@@ -19,9 +25,9 @@ export function fingerprint(finding: Finding): string {
 }
 
 export async function loadBaseline(file: string): Promise<Set<string>> {
-  let raw: string;
+  let data: Buffer;
   try {
-    raw = await readFile(file, "utf8");
+    data = await readFile(file);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") {
       throw new Error(
@@ -30,6 +36,7 @@ export async function loadBaseline(file: string): Promise<Set<string>> {
     }
     throw new Error(`cannot read baseline file ${file}: ${(error as Error).message}`);
   }
+  const raw = decodeBaseline(data, file);
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
@@ -49,6 +56,33 @@ export async function loadBaseline(file: string): Promise<Set<string>> {
 }
 
 /**
+ * Read a baseline file's JSON text, decrypting it when it is encrypted.
+ * Fails closed: an encrypted baseline without a passphrase is an error, and
+ * so is a plaintext baseline while a passphrase is configured.
+ */
+function decodeBaseline(data: Buffer, file: string): string {
+  if (!isEncrypted(data)) {
+    if (passphraseConfigured()) {
+      throw new Error(
+        `baseline file ${file} is not encrypted but NEX_SECRETSWEEP_PASSPHRASE is set. Run "secretsweep encrypt --baseline ${file}" first, or unset it.`,
+      );
+    }
+    return data.toString("utf8");
+  }
+  try {
+    return decryptBytes(data, requirePassphrase()).toString("utf8");
+  } catch (error) {
+    throw new Error(`baseline file ${file}: ${(error as Error).message}`);
+  }
+}
+
+/** Encode baseline JSON, encrypting it when a passphrase is configured. */
+function encodeBaseline(text: string): Buffer {
+  if (!passphraseConfigured()) return Buffer.from(text, "utf8");
+  return encryptBytes(Buffer.from(text, "utf8"), requirePassphrase());
+}
+
+/**
  * Merge current findings into a baseline and write it atomically. Existing
  * fingerprints are kept so accepting one new finding never un-accepts others.
  * Returns the number of fingerprints in the written file.
@@ -63,9 +97,57 @@ export async function writeBaseline(
   const target = path.resolve(file);
   await mkdir(path.dirname(target), { recursive: true });
   const temp = `${target}.tmp-${process.pid}`;
-  await writeFile(temp, `${JSON.stringify(payload, null, 2)}\n`, "utf8");
+  await writeFile(temp, encodeBaseline(`${JSON.stringify(payload, null, 2)}\n`));
   await rename(temp, target);
   return fingerprints.length;
+}
+
+/**
+ * Convert a baseline file to or from encrypted form, keeping the original
+ * as <file>.bak. Never overwrites an existing backup - it is never deleted.
+ */
+export async function convertBaseline(
+  file: string,
+  direction: "encrypt" | "decrypt",
+  passphrase: string,
+): Promise<Conversion> {
+  const target = path.resolve(file);
+  let data: Buffer;
+  try {
+    data = await readFile(target);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      throw new Error(`baseline file not found: ${target}. Create it with --update-baseline first.`);
+    }
+    throw new Error(`cannot read baseline file ${target}: ${(error as Error).message}`);
+  }
+  const encrypted = isEncrypted(data);
+  if ((direction === "encrypt") === encrypted) return "already";
+
+  let contents: Buffer;
+  if (direction === "encrypt") {
+    contents = encryptBytes(data, passphrase);
+  } else {
+    try {
+      contents = decryptBytes(data, passphrase);
+    } catch (error) {
+      throw new Error(`${target}: ${(error as Error).message}`);
+    }
+  }
+
+  const backup = `${target}.bak`;
+  if (existsSync(backup)) {
+    throw new Error(`backup already exists: ${backup}. Move it away first - it is never deleted automatically.`);
+  }
+  await rename(target, backup);
+  try {
+    await writeFile(target, contents, { mode: 0o600 });
+  } catch (error) {
+    // Put the original back rather than leaving it only in the .bak.
+    await rename(backup, target);
+    throw error;
+  }
+  return "converted";
 }
 
 /** Split findings into new ones and ones the baseline already knows. */

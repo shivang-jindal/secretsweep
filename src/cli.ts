@@ -3,9 +3,10 @@ import { stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { HELP_TEXT, parseArgs, UsageError } from "./args.ts";
-import { applyBaseline, loadBaseline, writeBaseline } from "./baseline.ts";
+import { applyBaseline, convertBaseline, loadBaseline, writeBaseline } from "./baseline.ts";
 import { gitDiff, parseUnifiedDiff } from "./diff.ts";
 import { applyIgnoreRules, loadIgnoreFile } from "./ignore.ts";
+import { confirm, requirePassphrase } from "./passphrase.ts";
 import { formatJson, formatSarif, formatText } from "./report.ts";
 import { RULES } from "./rules.ts";
 import { dedupe, scanFile, scanLine } from "./scan.ts";
@@ -37,8 +38,57 @@ function readDiff(root: string, args: string[]): string {
   }
 }
 
+/**
+ * `secretsweep encrypt|decrypt [--baseline <file>] [--yes]`: convert the
+ * baseline file, keeping the original as <file>.bak.
+ */
+async function convertCommand(direction: "encrypt" | "decrypt", args: readonly string[]): Promise<number> {
+  let baseline = DEFAULT_BASELINE;
+  let yes = false;
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i] as string;
+    if (arg === "--yes" || arg === "-y") {
+      yes = true;
+    } else if (arg === "--baseline") {
+      const value = args[i + 1];
+      if (value === undefined || value.startsWith("-")) throw new UsageError("--baseline requires a value");
+      baseline = value;
+      i += 1;
+    } else if (arg.startsWith("--baseline=")) {
+      baseline = arg.slice("--baseline=".length);
+      if (baseline === "") throw new UsageError("--baseline requires a value");
+    } else if (arg === "-h" || arg === "--help") {
+      process.stdout.write(HELP_TEXT);
+      return 0;
+    } else {
+      throw new UsageError(`unknown option for ${direction}: ${arg}`);
+    }
+  }
+
+  const file = path.resolve(baseline);
+  // Resolve the passphrase first: no point asking for confirmation without a key.
+  const passphrase = requirePassphrase();
+  const verb = direction === "encrypt" ? "Encrypt" : "Decrypt";
+  if (!yes && !(process.stdin.isTTY && confirm(`${verb} ${file}? The original is kept as ${file}.bak. [y/N] `))) {
+    throw new UsageError("aborted, nothing changed (pass --yes to convert without confirmation)");
+  }
+  const result = await convertBaseline(file, direction, passphrase);
+  if (result === "already") {
+    process.stdout.write(direction === "encrypt" ? `already encrypted: ${file}\n` : `already plain JSON: ${file}\n`);
+  } else {
+    process.stdout.write(
+      `${direction === "encrypt" ? "encrypted" : "decrypted"} ${file} (original kept as ${file}.bak)\n`,
+    );
+  }
+  return 0;
+}
+
 export async function main(argv: readonly string[] = process.argv): Promise<number> {
   try {
+    const [maybeCommand, ...commandArgs] = argv.slice(2);
+    if (maybeCommand === "encrypt" || maybeCommand === "decrypt") {
+      return await convertCommand(maybeCommand, commandArgs);
+    }
     const options = parseArgs(argv.slice(2));
     if (options.help) {
       process.stdout.write(HELP_TEXT);
