@@ -48,6 +48,10 @@ Options:
   --exclude-rule <id>    drop one rule from the report and exit code (repeatable)
   -h, --help             show this help
   -v, --version          show the version
+
+Encryption at rest:
+  secretsweep encrypt [--baseline <file>] [--yes]
+  secretsweep decrypt [--baseline <file>] [--yes]
 ```
 
 `path` defaults to `.`. It can be a directory or a single file. In diff mode the path is the
@@ -103,6 +107,41 @@ accepted finding, while a changed secret does. `--update-baseline` merges into t
 baseline instead of replacing it, so accepting one new finding never un-accepts the others.
 Pass `--baseline <file>` to use a different file; a plain run reads
 `<scanned root>/.secretsweep-baseline.json` automatically when it exists.
+
+### Encryption at rest
+
+The baseline records which secrets you have accepted, so it is worth protecting. Set
+`NEX_SECRETSWEEP_PASSPHRASE` and the baseline file is written AES-256-GCM encrypted instead of
+plain JSON, with the key derived from the passphrase via scrypt. Reads decrypt it transparently:
+
+```sh
+export NEX_SECRETSWEEP_PASSPHRASE="a long passphrase"
+secretsweep encrypt --yes             # convert .secretsweep-baseline.json; the original is kept as .bak
+secretsweep . --update-baseline        # written encrypted from here on
+secretsweep .                         # reads it back
+
+secretsweep decrypt --yes             # convert back to plain JSON
+secretsweep encrypt --baseline path/to/baseline.json --yes
+```
+
+Encrypted files start with a `NEXENC1` header, so they are recognisable and never parsed as
+JSON. A wrong passphrase or a modified file fails the GCM authentication check and the command
+errors out - it never falls back to reading the file as plaintext. `encrypt`/`decrypt` ask for
+confirmation (unless `--yes`), keep the original as `.bak` and never delete or overwrite an
+existing `.bak`.
+
+Honest limits:
+
+- It protects a stolen file (a backup, a synced folder, a copied disk). It does not protect a
+  compromised machine: while a command runs, the passphrase and the decrypted baseline are in
+  memory.
+- The passphrase is not stored anywhere. Lose it and the baseline cannot be recovered - the
+  scanner will simply report every accepted finding again.
+- The scanned secrets themselves are not encrypted by this: only the baseline file is. The
+  source files it scans are yours to protect.
+- File size and modification times are still visible.
+- The `.bak` left by `encrypt` holds the plaintext original; delete it once the conversion is
+  verified.
 
 ### Ignore file: hide known noise without accepting it
 
@@ -213,7 +252,9 @@ src/
   walk.ts       directory walk: .git, lockfiles, binaries
   gitignore.ts  minimal .gitignore matching
   diff.ts       git diff invocation and unified-diff parsing
-  baseline.ts   fingerprints, load/write/apply
+  baseline.ts   fingerprints, load/write/apply, encryption at rest
+  crypto.ts     AES-256-GCM + scrypt (node:crypto only)
+  passphrase.ts passphrase from the environment or a hidden prompt
   ignore.ts     .secretsweepignore patterns and finding matching
   report.ts     text, JSON and SARIF output
   types.ts      shared types and severity ranks
