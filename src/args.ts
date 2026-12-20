@@ -11,6 +11,7 @@ export interface Options {
   sarif: boolean;
   baseline: string | undefined;
   updateBaseline: boolean;
+  ignoreFile: string | undefined;
   minSeverity: Severity;
   excludeRules: string[];
   help: boolean;
@@ -34,10 +35,18 @@ Options:
   --baseline <file>      suppress findings recorded in a baseline file
   --update-baseline      write current findings to the baseline file and exit 0
                          (default file: .secretsweep-baseline.json)
+  --ignore-file <file>   hide findings matching patterns in a file
+                         (default when present: .secretsweepignore)
   --min-severity <level> report only findings at or above low|medium|high|critical
   --exclude-rule <id>    drop one rule from the report (repeatable)
   -h, --help             show this help
   -v, --version          show the version
+
+Ignore file:
+  One pattern per line, # starts a comment. A line matches when every token
+  matches: a path glob (gitignore-style) and/or rule:<id>, for example
+  "test/fixtures/**" or "rule:generic-assignment src/legacy/**".
+  Ignored findings are counted apart from baseline-suppressed ones.
 
 Exit codes:
   0  no reported findings at high or critical severity
@@ -72,6 +81,7 @@ export function parseArgs(argv: readonly string[]): Options {
     sarif: false,
     baseline: undefined,
     updateBaseline: false,
+    ignoreFile: undefined,
     minSeverity: "low",
     excludeRules: [],
     help: false,
@@ -118,6 +128,9 @@ export function parseArgs(argv: readonly string[]): Options {
       case "--baseline":
         options.baseline = nextValue(args, "--baseline");
         break;
+      case "--ignore-file":
+        options.ignoreFile = nextValue(args, "--ignore-file");
+        break;
       case "--min-severity":
         options.minSeverity = parseSeverity(nextValue(args, "--min-severity"));
         break;
@@ -129,6 +142,8 @@ export function parseArgs(argv: readonly string[]): Options {
           options.diff = nonEmpty(arg.slice("--diff=".length), "--diff");
         } else if (arg.startsWith("--baseline=")) {
           options.baseline = nonEmpty(arg.slice("--baseline=".length), "--baseline");
+        } else if (arg.startsWith("--ignore-file=")) {
+          options.ignoreFile = nonEmpty(arg.slice("--ignore-file=".length), "--ignore-file");
         } else if (arg.startsWith("--min-severity=")) {
           options.minSeverity = parseSeverity(nonEmpty(arg.slice("--min-severity=".length), "--min-severity"));
         } else if (arg.startsWith("--exclude-rule=")) {

@@ -42,6 +42,8 @@ Options:
   --baseline <file>      suppress findings recorded in a baseline file
   --update-baseline      write current findings to the baseline file and exit 0
                          (default file: .secretsweep-baseline.json)
+  --ignore-file <file>   hide findings matching patterns in a file
+                         (default when present: .secretsweepignore)
   --min-severity <level> report only findings at or above low|medium|high|critical
   --exclude-rule <id>    drop one rule from the report and exit code (repeatable)
   -h, --help             show this help
@@ -102,6 +104,41 @@ baseline instead of replacing it, so accepting one new finding never un-accepts 
 Pass `--baseline <file>` to use a different file; a plain run reads
 `<scanned root>/.secretsweep-baseline.json` automatically when it exists.
 
+### Ignore file: hide known noise without accepting it
+
+```sh
+secretsweep . --ignore-file .secretsweepignore
+```
+
+A plain run reads `<scanned root>/.secretsweepignore` automatically when it exists. One pattern
+per line, `#` starts a full-line comment. A line matches a finding when **every** token on it
+matches:
+
+- a **path glob**, gitignore-style: `*` stays in one path segment, `**` crosses directories,
+  `?` is one character, a pattern without `/` matches at any depth, a pattern with `/` is
+  rooted at the scan root, a leading `/` anchors a single-segment pattern, and a trailing `/`
+  (or any pattern naming a directory) covers everything inside it.
+- `rule:<id>`, limiting the line to one rule from the table below.
+
+```
+# test fixtures and generated files
+test/fixtures/**
+generated/
+
+# a noisy heuristic, only in legacy code
+rule:generic-assignment src/legacy/**
+
+# any .env sample anywhere
+*.env.example
+```
+
+Ignored findings are **not** the same as a baseline: nothing is recorded as accepted, so they
+are recounted on every run, and `--update-baseline` leaves them out of the baseline. The report
+counts them separately (`N ignored by ignore file` next to `N suppressed by baseline`), in text,
+JSON (`summary.ignored`) and SARIF (`properties.ignored`). There is no negation: make the other
+pattern more specific instead. An unknown rule id, a malformed line or an unreadable file is a
+usage error (exit 2), never silently skipped.
+
 ## Rules
 
 | Rule | Severity | Detects |
@@ -158,6 +195,8 @@ have reviewed; unknown rule ids are a usage error.
   sensitive anyway.
 - **`.gitignore` basics.** Comments, negation, anchoring, directory-only patterns and
   `*`, `**`, `?` are supported. Exotic patterns may be missed.
+- **The ignore file is finding-level.** It hides findings after scanning; it does not skip
+  files (use `.gitignore` for that) and it has no negation.
 - **Binary detection** is a NUL-byte check on the first 4 KiB.
 - This does not replace rotating the credential. If it is real, rotate it first.
 
@@ -175,6 +214,7 @@ src/
   gitignore.ts  minimal .gitignore matching
   diff.ts       git diff invocation and unified-diff parsing
   baseline.ts   fingerprints, load/write/apply
+  ignore.ts     .secretsweepignore patterns and finding matching
   report.ts     text, JSON and SARIF output
   types.ts      shared types and severity ranks
 test/           node:test suites and per-rule fixtures

@@ -9,7 +9,7 @@ const LEAKY = "GITHUB_TOKEN=ghp_000000000000000000000000000000000000\n";
 test("cli: --help documents every flag and exits 0", () => {
   const result = runCli(["--help"]);
   assert.equal(result.status, 0);
-  for (const flag of ["--staged", "--diff", "--json", "--sarif", "--baseline", "--update-baseline", "--min-severity", "--exclude-rule"]) {
+  for (const flag of ["--staged", "--diff", "--json", "--sarif", "--baseline", "--update-baseline", "--ignore-file", "--min-severity", "--exclude-rule"]) {
     assert.match(result.stdout, new RegExp(flag));
   }
 });
@@ -138,4 +138,69 @@ test("cli: --min-severity filters the report", async (t) => {
   const invalid = runCli([".", "--min-severity", "urgent"], dir);
   assert.equal(invalid.status, 2);
   assert.match(invalid.stderr, /invalid --min-severity/);
+});
+
+test("cli: --ignore-file hides findings and counts them apart from baseline", async (t) => {
+  const dir = await makeTempDir();
+  t.after(() => cleanup(dir));
+  await writeFile(path.join(dir, "config.txt"), LEAKY);
+  await writeFile(path.join(dir, "fixture.txt"), LEAKY);
+  await writeFile(path.join(dir, "ignore.txt"), "fixture.txt\n");
+
+  const partial = runCli([".", "--json", "--ignore-file", "ignore.txt"], dir);
+  assert.equal(partial.status, 1);
+  const partialReport = JSON.parse(partial.stdout);
+  assert.equal(partialReport.findings.length, 1);
+  assert.equal(partialReport.summary.ignored, 1);
+  assert.equal(partialReport.summary.suppressed, 0);
+
+  await writeFile(path.join(dir, "ignore.txt"), "**/*.txt\n");
+  const all = runCli([".", "--json", "--ignore-file=ignore.txt"], dir);
+  assert.equal(all.status, 0, all.stderr);
+  const allReport = JSON.parse(all.stdout);
+  assert.deepEqual(allReport.findings, []);
+  assert.equal(allReport.summary.ignored, 2);
+});
+
+test("cli: .secretsweepignore in the scanned root is applied automatically", async (t) => {
+  const dir = await makeTempDir();
+  t.after(() => cleanup(dir));
+  await writeFile(path.join(dir, "config.txt"), LEAKY);
+  await writeFile(path.join(dir, ".secretsweepignore"), "config.txt\n");
+  const result = runCli(["."], dir);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /1 ignored by ignore file/);
+});
+
+test("cli: ignored findings stay out of the baseline and are reported apart", async (t) => {
+  const dir = await makeTempDir();
+  t.after(() => cleanup(dir));
+  await writeFile(path.join(dir, "config.txt"), LEAKY);
+  await writeFile(path.join(dir, "fixture.txt"), LEAKY);
+  await writeFile(path.join(dir, ".secretsweepignore"), "fixture.txt\n");
+
+  const update = runCli([".", "--update-baseline"], dir);
+  assert.equal(update.status, 0, update.stderr);
+  assert.match(update.stderr, /1 ignored finding\(s\) left out/);
+  const baseline = JSON.parse(await readFile(path.join(dir, ".secretsweep-baseline.json"), "utf8"));
+  assert.equal(baseline.fingerprints.length, 1);
+
+  const rescan = runCli(["."], dir);
+  assert.equal(rescan.status, 0, rescan.stderr);
+  assert.match(rescan.stdout, /1 suppressed by baseline, 1 ignored by ignore file/);
+});
+
+test("cli: a bad ignore file is a usage error", async (t) => {
+  const dir = await makeTempDir();
+  t.after(() => cleanup(dir));
+  await writeFile(path.join(dir, "config.txt"), LEAKY);
+  await writeFile(path.join(dir, "ignore.txt"), "rule:not-a-rule\n");
+
+  const invalid = runCli([".", "--ignore-file", "ignore.txt"], dir);
+  assert.equal(invalid.status, 2);
+  assert.match(invalid.stderr, /unknown rule "not-a-rule"/);
+
+  const missing = runCli([".", "--ignore-file", "missing.txt"], dir);
+  assert.equal(missing.status, 2);
+  assert.match(missing.stderr, /ignore file not found/);
 });

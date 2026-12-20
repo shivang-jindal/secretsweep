@@ -17,7 +17,7 @@ function finding(overrides: Partial<Finding> = {}): Finding {
 }
 
 function result(findings: Finding[], overrides: Partial<ScanResult> = {}): ScanResult {
-  return { findings, filesScanned: 3, filesSkipped: 1, suppressed: 0, ...overrides };
+  return { findings, filesScanned: 3, filesSkipped: 1, suppressed: 0, ignored: 0, ...overrides };
 }
 
 test("report: SARIF envelope is 2.1.0 with one descriptor per used rule", () => {
@@ -67,4 +67,14 @@ test("report: text output shows location, rule, masked snippet and fix", () => {
 
 test("report: text output mentions baseline suppressions and the empty case", () => {
   assert.match(formatText(result([], { suppressed: 4 })), /No findings in 3 files scanned, 4 suppressed by baseline\./);
+});
+
+test("report: ignored findings are counted apart from baseline suppressions", () => {
+  const text = formatText(result([], { suppressed: 4, ignored: 2 }));
+  assert.match(text, /4 suppressed by baseline, 2 ignored by ignore file\./);
+  const json = JSON.parse(formatJson(result([], { suppressed: 4, ignored: 2 })));
+  assert.equal(json.summary.suppressed, 4);
+  assert.equal(json.summary.ignored, 2);
+  const sarif = JSON.parse(formatSarif(result([], { ignored: 2 })));
+  assert.equal(sarif.runs[0].properties.ignored, 2);
 });

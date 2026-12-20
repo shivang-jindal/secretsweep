@@ -28,5 +28,8 @@ export interface ScanResult {
   findings: readonly Finding[];
   filesScanned: number;
   filesSkipped: number;
+  /** Findings hidden by the baseline file (accepted). */
   suppressed: number;
+  /** Findings hidden by the ignore file (not accepted, just ignored). */
+  ignored: number;
 }

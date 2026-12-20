@@ -30,10 +30,11 @@ function summaryLine(result: ScanResult): string {
     .map((severity) => `${counts[severity]} ${severity}`);
   const fileWord = result.filesScanned === 1 ? "file" : "files";
   const suppressed = result.suppressed > 0 ? `, ${result.suppressed} suppressed by baseline` : "";
+  const ignored = result.ignored > 0 ? `, ${result.ignored} ignored by ignore file` : "";
   if (result.findings.length === 0) {
-    return `No findings in ${result.filesScanned} ${fileWord} scanned${suppressed}.`;
+    return `No findings in ${result.filesScanned} ${fileWord} scanned${suppressed}${ignored}.`;
   }
-  return `${result.findings.length} finding(s) (${parts.join(", ")}) in ${result.filesScanned} ${fileWord} scanned${suppressed}.`;
+  return `${result.findings.length} finding(s) (${parts.join(", ")}) in ${result.filesScanned} ${fileWord} scanned${suppressed}${ignored}.`;
 }
 
 export function formatText(result: ScanResult): string {
@@ -59,6 +60,7 @@ export function formatJson(result: ScanResult): string {
         filesSkipped: result.filesSkipped,
         findings: result.findings.length,
         suppressed: result.suppressed,
+        ignored: result.ignored,
         bySeverity: countBySeverity(result.findings),
       },
     },
@@ -115,6 +117,7 @@ export function formatSarif(result: ScanResult): string {
         properties: {
           filesScanned: result.filesScanned,
           suppressed: result.suppressed,
+          ignored: result.ignored,
         },
       },
     ],

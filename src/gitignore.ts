@@ -18,7 +18,7 @@ function escapeRegExp(text: string): string {
 }
 
 /** Convert a gitignore glob into a regular expression fragment. */
-function globToRegExp(glob: string): string {
+export function globToRegExp(glob: string): string {
   let out = "";
   let index = 0;
   while (index < glob.length) {

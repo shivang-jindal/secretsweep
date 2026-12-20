@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { HELP_TEXT, parseArgs, UsageError } from "./args.ts";
 import { applyBaseline, loadBaseline, writeBaseline } from "./baseline.ts";
 import { gitDiff, parseUnifiedDiff } from "./diff.ts";
+import { applyIgnoreRules, loadIgnoreFile } from "./ignore.ts";
 import { formatJson, formatSarif, formatText } from "./report.ts";
 import { RULES } from "./rules.ts";
 import { dedupe, scanFile, scanLine } from "./scan.ts";
@@ -13,6 +14,7 @@ import { collectFiles } from "./walk.ts";
 import { VERSION } from "./version.ts";
 
 const DEFAULT_BASELINE = ".secretsweep-baseline.json";
+const DEFAULT_IGNORE = ".secretsweepignore";
 
 async function pathExists(target: string): Promise<boolean> {
   try {
@@ -97,6 +99,16 @@ export async function main(argv: readonly string[] = process.argv): Promise<numb
       findings = findings.filter((finding) => !excludedRules.has(finding.rule));
     }
 
+    // The ignore file hides findings without accepting them: they never reach
+    // the baseline and are counted separately from baseline suppressions.
+    let ignored = 0;
+    const ignorePath = options.ignoreFile ?? path.join(root, DEFAULT_IGNORE);
+    if (options.ignoreFile !== undefined || (await pathExists(ignorePath))) {
+      const applied = applyIgnoreRules(findings, await loadIgnoreFile(ignorePath));
+      findings = applied.findings;
+      ignored = applied.ignored;
+    }
+
     let suppressed = 0;
     // An explicit --baseline always wins. Otherwise .secretsweep-baseline.json
     // lives in the scanned root, is read when present and is written by
@@ -105,7 +117,10 @@ export async function main(argv: readonly string[] = process.argv): Promise<numb
     if (options.updateBaseline) {
       const existing = (await pathExists(baselinePath)) ? await loadBaseline(baselinePath) : new Set<string>();
       const written = await writeBaseline(baselinePath, findings, existing);
-      process.stderr.write(`secretsweep: baseline written to ${baselinePath} (${written} fingerprint(s)).\n`);
+      const ignoredNote = ignored > 0 ? `, ${ignored} ignored finding(s) left out` : "";
+      process.stderr.write(
+        `secretsweep: baseline written to ${baselinePath} (${written} fingerprint(s)${ignoredNote}).\n`,
+      );
       return 0;
     }
     if (options.baseline !== undefined || (await pathExists(baselinePath))) {
@@ -116,7 +131,7 @@ export async function main(argv: readonly string[] = process.argv): Promise<numb
 
     const minimum = SEVERITY_RANK[options.minSeverity];
     const visible = findings.filter((finding) => SEVERITY_RANK[finding.severity] >= minimum);
-    const result: ScanResult = { findings: visible, filesScanned, filesSkipped, suppressed };
+    const result: ScanResult = { findings: visible, filesScanned, filesSkipped, suppressed, ignored };
     const output = options.sarif ? formatSarif(result) : options.json ? formatJson(result) : formatText(result);
     process.stdout.write(`${output}\n`);
 
